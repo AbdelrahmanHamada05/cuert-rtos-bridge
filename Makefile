@@ -51,10 +51,10 @@ all: $(BUILD_DIR)/firmware.hex size
 objects: $(OBJECTS)
 
 memory-report: $(OBJECTS)
-	@echo "AVR object section sizes:"
-	$(SIZE) --format=avr $(OBJECTS)
-	@echo "Largest static symbols in object files:"
-	avr-nm -S --size-sort $(OBJECTS) | tail -n 40
+	@echo "AVR object section sizes (.data/.bss):"
+	avr-size -A $(OBJECTS)
+	@echo "Largest static data symbols (BSS/data):"
+	avr-nm -S --size-sort $(OBJECTS) | awk '$3 ~ /^[bBdD]$/ { print }' | tail -n 40
 
 $(BUILD_DIR)/firmware.elf: $(OBJECTS)
 	$(CC) $(LDFLAGS) $^ -o $@
