@@ -124,9 +124,13 @@ void vCommandRxTask(void *pvParameters){
 					cmd.timestamp_ms =
 						((uint32_t)xTaskGetTickCount() * 1000UL) / configTICK_RATE_HZ;
 
+					/*
+					 * Block until ACTUATE frees a queue slot. The UART RX ISR
+					 * continues buffering incoming bytes while this task waits.
+					 */
 					if (xQueueSendToBack(xCommandQueue, &cmd,
-					                     pdMS_TO_TICKS(10)) != pdPASS) {
-						UART_Println("Command queue full: command dropped");
+					                     portMAX_DELAY) != pdPASS) {
+						UART_Println("Command queue send failed");
 					}
 				}
 			}
