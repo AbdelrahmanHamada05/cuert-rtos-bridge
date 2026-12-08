@@ -31,7 +31,7 @@ The firmware keeps four FreeRTOS tasks:
 
 The UART receive-complete ISR stores incoming bytes in a 32-entry ring buffer (31 usable entries because one slot distinguishes full from empty). If the buffer fills, the incoming byte is discarded and the overflow counter is incremented. The STATUS message reports this counter.
 
-The command queue contains five `Command_t` entries. Commands are enqueued at the back so their order is preserved, including sequences such as `BRAKE 100` followed by `BRAKE 0`. Enqueueing waits for up to 10 ms; if the queue remains full, the command is dropped and a message is printed. The current implementation uses FIFO order rather than a separate priority queue for brake commands.
+The command queue contains five `Command_t` entries. Commands are enqueued at the back so their order is preserved, including sequences such as `BRAKE 100` followed by `BRAKE 0`. If the queue is full, COMMAND_RX blocks until ACTUATE frees a slot; the UART RX ISR continues buffering bytes during that wait. A sufficiently long input burst can still overflow the 31-byte usable RX ring buffer, and those dropped bytes are counted. The current implementation uses FIFO order rather than a separate priority queue for brake commands.
 
 UART text output from tasks is serialized by a small cooperative lock. The lock is held only while the message is transmitted; interrupts remain enabled during UART transmission.
 
