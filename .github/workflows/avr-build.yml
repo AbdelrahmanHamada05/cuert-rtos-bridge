@@ -41,8 +41,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes gcc-avr avr-libc binutils-avr make
 
-      - name: Compile firmware and generate HEX
-        run: make clean all
+      - name: Compile objects and report SRAM usage
+        run: make clean memory-report
+
+      - name: Link firmware and generate HEX
+        run: make all
 
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
