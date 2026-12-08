@@ -19,6 +19,10 @@ on:
       - ".github/workflows/avr-build.yml"
   workflow_dispatch:
 
+concurrency:
+  group: avr-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
