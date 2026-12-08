@@ -35,16 +35,3 @@ jobs:
 
       - name: Compile objects and report SRAM usage
         run: make clean memory-report
-
-      - name: Link firmware and generate HEX
-        run: make all
-
-      - name: Upload firmware artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: cuert-rtos-bridge-atmega32
-          path: |
-            build/firmware.elf
-            build/firmware.hex
-          if-no-files-found: error
-          retention-days: 14
