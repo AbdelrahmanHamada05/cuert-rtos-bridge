@@ -22,7 +22,7 @@ CFLAGS := \
 	-ffunction-sections -fdata-sections \
 	$(INCLUDES)
 
-LDFLAGS := -mmcu=$(MCU) -Wl,--gc-sections
+LDFLAGS := -mmcu=$(MCU) -Wl,--gc-sections,-Map=$(BUILD_DIR)/firmware.map
 
 APP_SOURCES := \
 	src/main.c \
@@ -44,9 +44,17 @@ KERNEL_SOURCES := \
 SOURCES := $(APP_SOURCES) $(KERNEL_SOURCES)
 OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SOURCES))
 
-.PHONY: all clean size
+.PHONY: all clean size objects memory-report
 
 all: $(BUILD_DIR)/firmware.hex size
+
+objects: $(OBJECTS)
+
+memory-report: $(OBJECTS)
+	@echo "AVR object section sizes:"
+	$(SIZE) --format=avr $(OBJECTS)
+	@echo "Largest static symbols in object files:"
+	avr-nm -S --size-sort $(OBJECTS) | tail -n 40
 
 $(BUILD_DIR)/firmware.elf: $(OBJECTS)
 	$(CC) $(LDFLAGS) $^ -o $@
