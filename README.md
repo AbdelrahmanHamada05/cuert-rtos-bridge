@@ -33,7 +33,7 @@ The UART receive-complete ISR stores incoming bytes in a 32-entry ring buffer (3
 
 The command queue contains five `Command_t` entries. Commands are enqueued at the back so their order is preserved, including sequences such as `BRAKE 100` followed by `BRAKE 0`. If the queue is full, COMMAND_RX blocks until ACTUATE frees a slot; the UART RX ISR continues buffering bytes during that wait. A sufficiently long input burst can still overflow the 31-byte usable RX ring buffer, and those dropped bytes are counted. The current implementation uses FIFO order rather than a separate priority queue for brake commands.
 
-UART text output from tasks is serialized by a small cooperative lock. The lock is held only while the message is transmitted; interrupts remain enabled during UART transmission.
+UART text output from tasks is serialized by a small cooperative lock. Constant messages and format strings are stored in program flash and transmitted with flash-aware UART/stdio routines; dynamic messages remain in RAM. The lock is held only while the message is transmitted, and interrupts remain enabled during UART transmission.
 
 ## Serial commands
 
@@ -46,7 +46,7 @@ Send one command per line:
 | `STEER n` | -100–100 | Records steering and maps it to LED PWM using `(n + 100) / 2`, unless brake or communication failsafe is active |
 | `BRAKE n` | 0–100 | Any non-zero value activates the brake lock and forces output to 0%; `BRAKE 0` releases the lock |
 
-The command parser rejects values outside the documented ranges, extra non-whitespace trailing characters, and lines that exceed the receive buffer length.
+The command parser rejects values outside the documented ranges, extra non-whitespace trailing characters, unknown commands, and lines that exceed the receive buffer length. Rejected commands do not refresh the watchdog heartbeat and produce a UART error message.
 
 ### Brake behavior
 
@@ -71,7 +71,9 @@ The watchdog checks the last valid command processed by the ACTUATE task. If no 
 
 The watchdog polls every 100 ms, so the observed timeout can be later than exactly 500 ms by up to approximately one polling interval plus task scheduling delay.
 
-When a valid command is processed again, the watchdog clears the communication-failsafe state. The output remains at 0% until a **new throttle or steering command is processed after recovery**. Communication recovery never releases an active brake lock.
+Each queued command carries a small failsafe-generation value. When the watchdog enters failsafe, it advances that generation. Commands already waiting from the previous generation cannot refresh the heartbeat or restore throttle/steering output. A queued non-zero BRAKE command is still honored because asserting the brake lock is the conservative action; a stale `BRAKE 0` is discarded.
+
+A fresh valid command received after link loss clears the communication-failsafe state when ACTUATE processes it. A fresh `THROTTLE` or `STEER` command can establish a new output as part of recovery. A fresh `PING` only restores the communication link, leaving output at 0% until a new control command arrives. Communication recovery never releases an active brake lock.
 
 Brake state and communication-failsafe state are independent: recovery of the UART link does not clear the brake lock.
 
@@ -111,6 +113,8 @@ Build the firmware from the repository root:
 make clean all
 ```
 
+The Makefile also provides `make memory-report`, which reports object-level `.data` and `.bss` sections before the final link. Constant log and format strings are kept in AVR program flash using `PROGMEM`, `PSTR`, and the AVR-libc `*_P` routines rather than consuming scarce SRAM.
+
 Generated files:
 
 - `build/firmware.elf`
@@ -120,9 +124,20 @@ The Makefile targets `atmega32` at `16 MHz` by default. Override these values wi
 
 ## GitHub Actions
 
-The repository contains `.github/workflows/avr-build.yml`, which installs the AVR toolchain on a GitHub-hosted Ubuntu runner, builds the firmware, and uploads the ELF and HEX files as workflow artifacts.
+The repository contains `.github/workflows/avr-build.yml`, which installs the AVR toolchain on a GitHub-hosted Ubuntu runner, reports object-level `.data`/`.bss` use, builds the firmware, and uploads the ELF and HEX files as workflow artifacts. To avoid notifications for every incremental commit, it runs on pull requests and manual dispatch, not on every push to `main`.
 
 Open the repository's **Actions** tab and select **AVR Firmware Build** to inspect build results. A successful compile confirms that the source builds for the configured target; it does not replace hardware testing.
+
+## Build verification
+
+The AVR-GCC GitHub Actions build passed for the ATmega32 configuration on **8 December 2026**. The linker reported:
+
+| Memory | Used | Capacity | Usage |
+|---|---:|---:|---:|
+| Program flash | 12,118 bytes | 32,768 bytes | 37.0% |
+| SRAM data | 1,465 bytes | 2,048 bytes | 71.5% |
+
+The workflow produced `firmware.elf` and `firmware.hex` artifacts. This verifies compilation and linking; it does not prove runtime behavior on the ETA board or in Proteus.
 
 ## Current verification limits
 
