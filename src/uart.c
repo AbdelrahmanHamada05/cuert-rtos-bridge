@@ -1,57 +1,115 @@
 #include "uart.h"
 #include <avr/io.h>
 #include <avr/interrupt.h>
+#include <util/atomic.h>
+#include "FreeRTOS.h"
+#include "task.h"
 
-#define RX_BUFFER_SIZE 32
+#define RX_BUFFER_SIZE 32U
 
 static volatile char rxBuffer[RX_BUFFER_SIZE];
-static volatile uint8_t rxHead = 0; // next write position
-static volatile uint8_t rxTail = 0; // next read position
+static volatile uint8_t rxHead = 0; /* next write position */
+static volatile uint8_t rxTail = 0; /* next read position */
+static volatile uint16 g_rxOverflowCount = 0;
 
-void UART_init(uint32_t baudrate, uint32_t f_cpu){
-	uint16 ubrr = (uint16)((f_cpu/(16UL * baudrate))-1);
+/* Cooperative TX ownership flag; avoids allocating another RTOS object. */
+static volatile uint8_t g_txBusy = 0;
 
-	UBRRH = (uint8_t)(ubrr >> 8);
-	UBRRL = (uint8_t)ubrr;
+void UART_init(uint32_t baudrate, uint32_t f_cpu)
+{
+    uint16 ubrr = (uint16)((f_cpu / (16UL * baudrate)) - 1UL);
 
-	// Enable Receiver, Transmitter, AND RX Complete Interrupt
-	UCSRB = (1 << RXEN) | (1 << TXEN) | (1 << RXCIE);
+    UBRRH = (uint8_t)(ubrr >> 8);
+    UBRRL = (uint8_t)ubrr;
 
-	UCSRC = (1 << URSEL) | (1 << UCSZ1) | (1 << UCSZ0);
+    /* Enable receiver, transmitter, and RX-complete interrupt. */
+    UCSRB = (1 << RXEN) | (1 << TXEN) | (1 << RXCIE);
+    UCSRC = (1 << URSEL) | (1 << UCSZ1) | (1 << UCSZ0);
 }
 
-// Fires the instant a byte arrives, regardless of what any task is doing
-ISR(USART_RXC_vect){
-	char c = UDR; // must read UDR to clear the interrupt flag
-	uint8_t nextHead = (rxHead + 1) % RX_BUFFER_SIZE;
-	if (nextHead != rxTail) { // only store if buffer isn't full
-		rxBuffer[rxHead] = c;
-		rxHead = nextHead;
-	}
-	// if full, byte is dropped here instead of at the hardware level —
-	// at 32 bytes deep this should never happen for your use case
+/* Captures each received byte into the ring buffer. */
+ISR(USART_RXC_vect)
+{
+    char c = UDR; /* Read UDR to clear the receive interrupt condition. */
+    uint8_t nextHead = (uint8_t)((rxHead + 1U) % RX_BUFFER_SIZE);
+
+    if (nextHead != rxTail) {
+        rxBuffer[rxHead] = c;
+        rxHead = nextHead;
+    } else if (g_rxOverflowCount != 0xFFFFU) {
+        /* Saturate rather than allowing the diagnostic counter to wrap. */
+        g_rxOverflowCount++;
+    }
 }
 
-void UART_TransmitChar(char c){
-	while (!(UCSRA & (1 << UDRE)));
-	UDR = c;
+void UART_TransmitChar(char c)
+{
+    while (!(UCSRA & (1 << UDRE))) {
+        /* Wait until the UART data register is ready. */
+    }
+    UDR = c;
 }
 
-void UART_Println(const char *str) {
+void UART_Println(const char *str)
+{
+    uint8_t acquired = 0;
+
+    if (str == NULL) {
+        return;
+    }
+
+    /*
+     * Serialize task-level messages without holding interrupts disabled
+     * during the relatively slow UART transmission.
+     */
+    while (!acquired) {
+        taskENTER_CRITICAL();
+        if (!g_txBusy) {
+            g_txBusy = 1;
+            acquired = 1;
+        }
+        taskEXIT_CRITICAL();
+
+        if (!acquired) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+    }
+
     while (*str) {
         UART_TransmitChar(*str++);
     }
+
     UART_TransmitChar('\r');
     UART_TransmitChar('\n');
+
+    taskENTER_CRITICAL();
+    g_txBusy = 0;
+    taskEXIT_CRITICAL();
 }
 
-char UART_ReceiveChar(void) {
-    while (rxHead == rxTail); // wait if buffer is empty (shouldn't happen if caller checks Available first)
+char UART_ReceiveChar(void)
+{
+    while (rxHead == rxTail) {
+        /* Caller normally checks UART_Available() before calling. */
+    }
+
     char c = rxBuffer[rxTail];
-    rxTail = (rxTail + 1) % RX_BUFFER_SIZE;
+    rxTail = (uint8_t)((rxTail + 1U) % RX_BUFFER_SIZE);
     return c;
 }
 
-uint8_t UART_Available(void) {
-    return (rxHead != rxTail) ? 1 : 0;
+uint8_t UART_Available(void)
+{
+    return (rxHead != rxTail) ? 1U : 0U;
+}
+
+uint16 UART_GetRxOverflowCount(void)
+{
+    uint16 count;
+
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+        count = g_rxOverflowCount;
+    }
+
+    return count;
 }
