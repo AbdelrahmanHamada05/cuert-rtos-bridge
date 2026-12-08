@@ -1,5 +1,5 @@
 # Reproducible AVR-GCC build for the ATmega32 FreeRTOS command bridge.
-# Temporary CI diagnostic: report object-level SRAM use before linking.
+# Temporary CI branch used to verify the flash-string SRAM reduction.
 
 MCU      ?= atmega32
 F_CPU    ?= 16000000UL
@@ -55,7 +55,7 @@ memory-report: $(OBJECTS)
 	@echo "AVR object section sizes (.data/.bss):"
 	avr-size -A $(OBJECTS)
 	@echo "Largest static data symbols (BSS/data):"
-	avr-nm -S --size-sort $(OBJECTS) | awk '$3 ~ /^[bBdD]$/ { print }' | tail -n 40
+	avr-nm -S --size-sort $(OBJECTS) | grep -E ' [bBdD] ' | tail -n 40
 
 $(BUILD_DIR)/firmware.elf: $(OBJECTS)
 	$(CC) $(LDFLAGS) $^ -o $@
