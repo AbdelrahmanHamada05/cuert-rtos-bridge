@@ -15,6 +15,7 @@ volatile uint8_t g_currentBrake      = 0;
  */
 static volatile uint8_t g_requestedOutput = 0;
 static volatile uint8_t g_failsafeActive = 0;
+static volatile uint8_t g_commandEpoch = 0;
 
 static void ApplyActuatorOutput(void)
 {
@@ -47,17 +48,34 @@ uint8 Command_IsFailsafeActive(void)
     return active;
 }
 
+uint8 Command_GetEpoch(void)
+{
+    uint8 epoch;
+
+    taskENTER_CRITICAL();
+    epoch = g_commandEpoch;
+    taskEXIT_CRITICAL();
+
+    return epoch;
+}
+
 void Command_SetFailsafeState(uint8 active)
 {
     taskENTER_CRITICAL();
 
-    g_failsafeActive = (active != 0U) ? 1U : 0U;
+    if (active != 0U) {
+        if (!g_failsafeActive) {
+            /* Invalidate commands already waiting in the RX/ACTUATE path. */
+            g_commandEpoch++;
+        }
+        g_failsafeActive = 1U;
 
-    if (g_failsafeActive) {
         /* Never resume a stale throttle/steering request after link loss. */
         g_requestedOutput = 0;
         g_currentThrottle = 0;
         g_currentSteering = 0;
+    } else {
+        g_failsafeActive = 0U;
     }
 
     taskEXIT_CRITICAL();
@@ -75,14 +93,43 @@ void Command_Process(const Command_t *cmd)
     }
 
     /*
-     * Heartbeat means a valid command reached the command-processing task,
-     * not merely that an arbitrary UART byte was received.
+     * Only commands parsed in the current failsafe epoch may refresh the
+     * heartbeat or clear communication failsafe. This prevents commands
+     * already queued before link loss from reviving old actuator requests.
      */
     taskENTER_CRITICAL();
-    g_ulLastHeartbeat = xTaskGetTickCount();
-    g_lastCmdType = cmd->type;
-    g_lastCmdValue = cmd->value;
+    if (cmd->epoch != g_commandEpoch) {
+        locked = 1U;
+    } else {
+        locked = 0U;
+        g_ulLastHeartbeat = xTaskGetTickCount();
+        g_lastCmdType = cmd->type;
+        g_lastCmdValue = cmd->value;
+        g_failsafeActive = 0U;
+    }
+
+    /*
+     * A stale non-zero BRAKE is still honored because asserting the brake
+     * lock is the conservative action. A stale BRAKE 0 is not allowed to
+     * release a lock after the link has failed.
+     */
+    if (locked && cmd->type == 'B' && cmd->value > 0 && cmd->value <= 100) {
+        g_currentBrake = (uint8_t)cmd->value;
+        g_currentThrottle = 0;
+        g_currentSteering = 0;
+        g_requestedOutput = 0;
+    }
     taskEXIT_CRITICAL();
+
+    if (locked) {
+        if (cmd->type == 'B' && cmd->value > 0 && cmd->value <= 100) {
+            ApplyActuatorOutput();
+            UART_Println("Stale BRAKE command honored: output forced to 0%");
+        } else {
+            UART_Println("Stale queued command discarded after link loss");
+        }
+        return;
+    }
 
     switch (cmd->type) {
     case 'T':
