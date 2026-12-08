@@ -33,7 +33,7 @@ The UART receive-complete ISR stores incoming bytes in a 32-entry ring buffer (3
 
 The command queue contains five `Command_t` entries. Commands are enqueued at the back so their order is preserved, including sequences such as `BRAKE 100` followed by `BRAKE 0`. If the queue is full, COMMAND_RX blocks until ACTUATE frees a slot; the UART RX ISR continues buffering bytes during that wait. A sufficiently long input burst can still overflow the 31-byte usable RX ring buffer, and those dropped bytes are counted. The current implementation uses FIFO order rather than a separate priority queue for brake commands.
 
-UART text output from tasks is serialized by a small cooperative lock. The lock is held only while the message is transmitted; interrupts remain enabled during UART transmission.
+UART text output from tasks is serialized by a small cooperative lock. Constant messages and format strings are stored in program flash and transmitted with flash-aware UART/stdio routines; dynamic messages remain in RAM. The lock is held only while the message is transmitted, and interrupts remain enabled during UART transmission.
 
 ## Serial commands
 
@@ -120,7 +120,7 @@ The Makefile targets `atmega32` at `16 MHz` by default. Override these values wi
 
 ## GitHub Actions
 
-The repository contains `.github/workflows/avr-build.yml`, which installs the AVR toolchain on a GitHub-hosted Ubuntu runner, builds the firmware, and uploads the ELF and HEX files as workflow artifacts.
+The repository contains `.github/workflows/avr-build.yml`, which installs the AVR toolchain on a GitHub-hosted Ubuntu runner, reports object-level `.data`/`.bss` use, builds the firmware, and uploads the ELF and HEX files as workflow artifacts. To avoid notifications for every incremental commit, it runs on pull requests and manual dispatch, not on every push to `main`.
 
 Open the repository's **Actions** tab and select **AVR Firmware Build** to inspect build results. A successful compile confirms that the source builds for the configured target; it does not replace hardware testing.
 
