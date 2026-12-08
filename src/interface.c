@@ -36,6 +36,17 @@ static void ApplyActuatorOutput(void)
     taskEXIT_CRITICAL();
 }
 
+uint8 Command_IsFailsafeActive(void)
+{
+    uint8 active;
+
+    taskENTER_CRITICAL();
+    active = g_failsafeActive;
+    taskEXIT_CRITICAL();
+
+    return active;
+}
+
 void Command_SetFailsafeState(uint8 active)
 {
     taskENTER_CRITICAL();
