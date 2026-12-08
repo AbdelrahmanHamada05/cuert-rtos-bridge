@@ -54,7 +54,7 @@ memory-report: $(OBJECTS)
 	@echo "AVR object section sizes (.data/.bss):"
 	avr-size -A $(OBJECTS)
 	@echo "Largest static data symbols (BSS/data):"
-	avr-nm -S --size-sort $(OBJECTS) | awk '$3 ~ /^[bBdD]$/ { print }' | tail -n 40
+	avr-nm -S --size-sort $(OBJECTS) | grep -E ' [bBdD] ' | tail -n 40
 
 $(BUILD_DIR)/firmware.elf: $(OBJECTS)
 	$(CC) $(LDFLAGS) $^ -o $@
