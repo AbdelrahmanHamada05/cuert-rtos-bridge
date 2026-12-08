@@ -27,7 +27,7 @@ The firmware keeps four FreeRTOS tasks:
 | COMMAND_RX | 4 | Reads bytes captured by the UART RX interrupt, assembles lines, validates commands, and sends them to the command queue |
 | ACTUATE | 3 | Receives queued commands and processes the command/state transitions |
 | WATCHDOG | 2 | Checks the time since the last processed valid command and activates/clears communication failsafe |
-| STATUS | 1 | Prints telemetry once per second |
+| STATUS | 1 | Prints last-command telemetry, active throttle/steering mode, brake state, failsafe state, and RX overflow count once per second |
 
 The UART receive-complete ISR stores incoming bytes in a 32-entry ring buffer (31 usable entries because one slot distinguishes full from empty). If the buffer fills, the incoming byte is discarded and the overflow counter is incremented. The STATUS message reports this counter.
 
