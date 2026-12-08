@@ -1,6 +1,7 @@
 #include "uart.h"
 #include <avr/io.h>
 #include <avr/interrupt.h>
+#include <stddef.h>
 #include <util/atomic.h>
 #include "FreeRTOS.h"
 #include "task.h"
