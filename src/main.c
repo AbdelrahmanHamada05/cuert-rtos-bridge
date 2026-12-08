@@ -67,8 +67,10 @@ int main(void) {
 
 	vTaskStartScheduler();
 
-	while(1);
-    return 0;
+	/* The scheduler returns only when it could not start successfully. */
+	UART_Println_P(PSTR("SCHEDULER START FAILED: insufficient RTOS heap"));
+	while (1);
+
 }
 
 
@@ -142,6 +144,8 @@ void vCommandRxTask(void *pvParameters){
 					                     portMAX_DELAY) != pdPASS) {
 						UART_Println_P(PSTR("Command queue send failed"));
 					}
+				} else {
+					UART_Println_P(PSTR("Invalid command or value"));
 				}
 			}
 			i = 0;
