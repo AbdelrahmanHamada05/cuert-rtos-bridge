@@ -223,6 +223,7 @@ void vStatusTask(void *pvParameters){
 	uint8_t currentThrottle;
 	int8_t currentSteering;
 	uint8_t currentBrake;
+	uint16 rxOverflowCount;
 
 	TickType_t xLastWakeTime = xTaskGetTickCount();
 	const TickType_t xFrequency = pdMS_TO_TICKS(1000);
@@ -238,6 +239,8 @@ void vStatusTask(void *pvParameters){
 		currentBrake = g_currentBrake;
 		taskEXIT_CRITICAL();
 
+		rxOverflowCount = UART_GetRxOverflowCount();
+
 		/*
 		 * This remains a modulo-16-bit uptime in the current FreeRTOS
 		 * configuration. The 32-bit conversion avoids arithmetic overflow
@@ -247,13 +250,14 @@ void vStatusTask(void *pvParameters){
 			(uint32_t)xTaskGetTickCount() / (uint32_t)configTICK_RATE_HZ;
 
 		snprintf(statusBuffer, sizeof(statusBuffer),
-				 "[STATUS @ %lus] Last: %c %d | T: %u%% | S: %d | B: %u%%",
+				 "[STATUS @ %lus] Last: %c %d | T: %u%% | S: %d | B: %u%% | RX overflow: %u",
 				 (unsigned long)uptime_seconds,
 				 lastCmdType,
 				 (int)lastCmdValue,
 				 (unsigned int)currentThrottle,
 				 (int)currentSteering,
-				 (unsigned int)currentBrake);
+				 (unsigned int)currentBrake,
+				 (unsigned int)rxOverflowCount);
 
 		UART_Println(statusBuffer);
 	}
