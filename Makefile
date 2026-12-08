@@ -1,4 +1,5 @@
 # Reproducible AVR-GCC build for the ATmega32 FreeRTOS command bridge.
+# CI diagnostic branch: report per-object SRAM sections before the final link.
 
 MCU      ?= atmega32
 F_CPU    ?= 16000000UL
