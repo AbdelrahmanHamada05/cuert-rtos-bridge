@@ -46,6 +46,7 @@ void Command_SetFailsafeState(uint8 active)
         /* Never resume a stale throttle/steering request after link loss. */
         g_requestedOutput = 0;
         g_currentThrottle = 0;
+        g_currentSteering = 0;
     }
 
     taskEXIT_CRITICAL();
@@ -79,6 +80,7 @@ void Command_Process(const Command_t *cmd)
             locked = (g_currentBrake > 0U || g_failsafeActive != 0U);
             if (!locked) {
                 g_currentThrottle = (uint8_t)cmd->value;
+                g_currentSteering = 0;
                 g_requestedOutput = (uint8_t)cmd->value;
             }
             taskEXIT_CRITICAL();
@@ -101,6 +103,7 @@ void Command_Process(const Command_t *cmd)
             taskENTER_CRITICAL();
             locked = (g_currentBrake > 0U || g_failsafeActive != 0U);
             if (!locked) {
+                g_currentThrottle = 0;
                 g_currentSteering = (int8_t)cmd->value;
 
                 /* LED-only demonstration mapping: -100..100 to 0..100%. */
@@ -132,9 +135,8 @@ void Command_Process(const Command_t *cmd)
              * BRAKE 0 releases the lock but does not restore stale output.
              */
             g_requestedOutput = 0;
-            if (g_currentBrake > 0U) {
-                g_currentThrottle = 0;
-            }
+            g_currentThrottle = 0;
+            g_currentSteering = 0;
             taskEXIT_CRITICAL();
 
             ApplyActuatorOutput();
