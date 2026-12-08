@@ -78,6 +78,7 @@ void vCommandRxTask(void *pvParameters){
 	Command_t cmd;
 	char c;
 	char extra;
+	TickType_t rxTickSnapshot;
 	sint32 i = 0;
 	int val = 0;
 	uint8_t lineOverflow = 0;
@@ -121,8 +122,16 @@ void vCommandRxTask(void *pvParameters){
 				}
 				if(validCommand){
 					/* Preserve command order, including BRAKE 100 followed by BRAKE 0. */
+					/*
+					 * Capture the epoch immediately before queueing. The tick
+					 * snapshot is atomic on the 8-bit AVR.
+					 */
+					cmd.epoch = Command_GetEpoch();
+					taskENTER_CRITICAL();
+					rxTickSnapshot = xTaskGetTickCount();
+					taskEXIT_CRITICAL();
 					cmd.timestamp_ms =
-						((uint32_t)xTaskGetTickCount() * 1000UL) / configTICK_RATE_HZ;
+						((uint32_t)rxTickSnapshot * 1000UL) / configTICK_RATE_HZ;
 
 					/*
 					 * Block until ACTUATE frees a queue slot. The UART RX ISR
@@ -252,8 +261,13 @@ void vStatusTask(void *pvParameters){
 		 * configuration. The 32-bit conversion avoids arithmetic overflow
 		 * within one tick-counter cycle; it cannot prevent tick rollover.
 		 */
+		TickType_t statusTickSnapshot;
+		taskENTER_CRITICAL();
+		statusTickSnapshot = xTaskGetTickCount();
+		taskEXIT_CRITICAL();
+
 		uint32_t uptime_seconds =
-			(uint32_t)xTaskGetTickCount() / (uint32_t)configTICK_RATE_HZ;
+			(uint32_t)statusTickSnapshot / (uint32_t)configTICK_RATE_HZ;
 
 		snprintf(statusBuffer, sizeof(statusBuffer),
 				 "[STATUS @ %lus] Last: %c %d | T: %u%% | S: %d | B: %u%% | FS: %u | RX overflow: %u",
