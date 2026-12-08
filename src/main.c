@@ -1,4 +1,6 @@
 #include <avr/io.h>
+#include <stdio.h>
+#include <string.h>
 #include "std_types.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -111,7 +113,7 @@ void vCommandRxTask(void *pvParameters){
 					validCommand = 1;
 				}
 				if(validCommand){
-					cmd.timestamp_ms = (xTaskGetTickCount() * 1000/configTICK_RATE_HZ);
+					cmd.timestamp_ms = ((uint32_t)xTaskGetTickCount() * 1000UL) / configTICK_RATE_HZ;
 					if(cmd.type == 'B'){
 						if (xQueueSendToFront(xCommandQueue, &cmd, 0) != pdPASS) {
 							Command_t temp;
@@ -161,41 +163,45 @@ void vActuateTask(void *pvParameters){
 		}
 	}
 }
-void vWatchdogTask(void *pvParameters){
+void vWatchdogTask(void *pvParameters)
+{
 	(void)pvParameters;
-	static uint8_t isFailsafeActive = 0;
-	static uint8_t blinkState = 0;
-    taskENTER_CRITICAL();
-    g_ulLastHeartbeat = xTaskGetTickCount();
-    taskEXIT_CRITICAL();
-	while(1){
-		TickType_t xCurrentTick = xTaskGetTickCount();
-		TickType_t xElapsedTicks = xCurrentTick - g_ulLastHeartbeat;
-		if (xElapsedTicks > pdMS_TO_TICKS(500)){
-			if(!isFailsafeActive){
 
+	uint8_t isFailsafeActive = 0;
+	TickType_t xCurrentTick;
+	TickType_t xLastHeartbeat;
+	TickType_t xElapsedTicks;
+	const TickType_t xTimeoutTicks = pdMS_TO_TICKS(500);
+
+	taskENTER_CRITICAL();
+	g_ulLastHeartbeat = xTaskGetTickCount();
+	taskEXIT_CRITICAL();
+
+	while (1) {
+		/*
+		 * TickType_t is 16-bit in this AVR configuration. Take an atomic
+		 * snapshot because an 8-bit CPU cannot read it in one operation.
+		 * Unsigned subtraction also handles the normal tick wraparound.
+		 */
+		taskENTER_CRITICAL();
+		xCurrentTick = xTaskGetTickCount();
+		xLastHeartbeat = g_ulLastHeartbeat;
+		taskEXIT_CRITICAL();
+
+		xElapsedTicks = (TickType_t)(xCurrentTick - xLastHeartbeat);
+
+		if (xElapsedTicks >= xTimeoutTicks) {
+			if (!isFailsafeActive) {
 				isFailsafeActive = 1;
-
-//				Actuator_Brake(100);
-				if (xCommandQueue != NULL) {
-					xQueueReset(xCommandQueue);
-				}
-
-				UART_Println("LINK LOST , failing safe\r\n");
+				Command_SetFailsafeState(1);
+				UART_Println("LINK LOST: actuator output forced to 0%");
 			}
-			blinkState = !blinkState;
-			if (blinkState) {
-				Actuator_SetOutput(100);
-			} else {
-				Actuator_SetOutput(0);
-			}
+		} else if (isFailsafeActive) {
+			isFailsafeActive = 0;
+			Command_SetFailsafeState(0);
+			UART_Println("LINK RESTORED: output remains safe; send a new control command");
 		}
-		else{
-			if(isFailsafeActive){
-				isFailsafeActive = 0;
-				UART_Println("[FAILSAFE] Link restored. Resuming operation.\r\n");
-			}
-		}
+
 		vTaskDelay(pdMS_TO_TICKS(100));
 	}
 }
