@@ -1,6 +1,7 @@
 #include "uart.h"
 #include <avr/io.h>
 #include <avr/interrupt.h>
+#include <avr/pgmspace.h>
 #include <stddef.h>
 #include <util/atomic.h>
 #include "FreeRTOS.h"
@@ -51,18 +52,10 @@ void UART_TransmitChar(char c)
     UDR = c;
 }
 
-void UART_Println(const char *str)
+static void UART_AcquireTxLock(void)
 {
     uint8_t acquired = 0;
 
-    if (str == NULL) {
-        return;
-    }
-
-    /*
-     * Serialize task-level messages without holding interrupts disabled
-     * during the relatively slow UART transmission.
-     */
     while (!acquired) {
         taskENTER_CRITICAL();
         if (!g_txBusy) {
@@ -75,6 +68,22 @@ void UART_Println(const char *str)
             vTaskDelay(pdMS_TO_TICKS(1));
         }
     }
+}
+
+static void UART_ReleaseTxLock(void)
+{
+    taskENTER_CRITICAL();
+    g_txBusy = 0;
+    taskEXIT_CRITICAL();
+}
+
+void UART_Println(const char *str)
+{
+    if (str == NULL) {
+        return;
+    }
+
+    UART_AcquireTxLock();
 
     while (*str) {
         UART_TransmitChar(*str++);
@@ -83,9 +92,27 @@ void UART_Println(const char *str)
     UART_TransmitChar('\r');
     UART_TransmitChar('\n');
 
-    taskENTER_CRITICAL();
-    g_txBusy = 0;
-    taskEXIT_CRITICAL();
+    UART_ReleaseTxLock();
+}
+
+void UART_Println_P(PGM_P str)
+{
+    uint8_t c;
+
+    if (str == NULL) {
+        return;
+    }
+
+    UART_AcquireTxLock();
+
+    while ((c = pgm_read_byte(str++)) != '\0') {
+        UART_TransmitChar((char)c);
+    }
+
+    UART_TransmitChar('\r');
+    UART_TransmitChar('\n');
+
+    UART_ReleaseTxLock();
 }
 
 char UART_ReceiveChar(void)
