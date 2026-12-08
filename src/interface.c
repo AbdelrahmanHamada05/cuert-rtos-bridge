@@ -1,4 +1,5 @@
 #include "interface.h"
+#include <avr/pgmspace.h>
 #include "std_types.h"
 #include <stdio.h>
 
@@ -124,9 +125,9 @@ void Command_Process(const Command_t *cmd)
     if (locked) {
         if (cmd->type == 'B' && cmd->value > 0 && cmd->value <= 100) {
             ApplyActuatorOutput();
-            UART_Println("Stale BRAKE command honored: output forced to 0%");
+            UART_Println_P(PSTR("Stale BRAKE command honored: output forced to 0%"));
         } else {
-            UART_Println("Stale queued command discarded after link loss");
+            UART_Println_P(PSTR("Stale queued command discarded after link loss"));
         }
         return;
     }
@@ -144,15 +145,15 @@ void Command_Process(const Command_t *cmd)
             taskEXIT_CRITICAL();
 
             if (locked) {
-                UART_Println("Throttle ignored: brake/failsafe active");
+                UART_Println_P(PSTR("Throttle ignored: brake/failsafe active"));
             } else {
                 ApplyActuatorOutput();
-                snprintf(buffer, sizeof(buffer),
-                         "Throttle set to %d%%", (int)cmd->value);
+                snprintf_P(buffer, sizeof(buffer),
+                         PSTR("Throttle set to %d%%"), (int)cmd->value);
                 UART_Println(buffer);
             }
         } else {
-            UART_Println("Invalid THROTTLE value");
+            UART_Println_P(PSTR("Invalid THROTTLE value"));
         }
         break;
 
@@ -171,15 +172,15 @@ void Command_Process(const Command_t *cmd)
             taskEXIT_CRITICAL();
 
             if (locked) {
-                UART_Println("Steer ignored: brake/failsafe active");
+                UART_Println_P(PSTR("Steer ignored: brake/failsafe active"));
             } else {
                 ApplyActuatorOutput();
-                snprintf(buffer, sizeof(buffer),
-                         "Steer set to %d", (int)cmd->value);
+                snprintf_P(buffer, sizeof(buffer),
+                         PSTR("Steer set to %d"), (int)cmd->value);
                 UART_Println(buffer);
             }
         } else {
-            UART_Println("Invalid STEER value");
+            UART_Println_P(PSTR("Invalid STEER value"));
         }
         break;
 
@@ -200,29 +201,29 @@ void Command_Process(const Command_t *cmd)
             ApplyActuatorOutput();
 
             if (cmd->value > 0) {
-                snprintf(buffer, sizeof(buffer),
-                         "Brake lock active (command value %d): output forced to 0%%",
+                snprintf_P(buffer, sizeof(buffer),
+                         PSTR("Brake lock active (command value %d): output forced to 0%%"),
                          (int)cmd->value);
             } else {
-                snprintf(buffer, sizeof(buffer),
-                         "Brake lock released; output remains at 0%%");
+                snprintf_P(buffer, sizeof(buffer),
+                         PSTR("Brake lock released; output remains at 0%%"));
             }
             UART_Println(buffer);
         } else {
-            UART_Println("Invalid BRAKE value");
+            UART_Println_P(PSTR("Invalid BRAKE value"));
         }
         break;
 
     case 'P':
         /* PING refreshes the heartbeat but never changes the output or brake. */
-        snprintf(buffer, sizeof(buffer),
-                 "Ping received at %lu ms",
+        snprintf_P(buffer, sizeof(buffer),
+                 PSTR("Ping received at %lu ms"),
                  (unsigned long)cmd->timestamp_ms);
         UART_Println(buffer);
         break;
 
     default:
-        UART_Println("Unknown command type");
+        UART_Println_P(PSTR("Unknown command type"));
         break;
     }
 }
