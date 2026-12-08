@@ -33,5 +33,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes gcc-avr avr-libc binutils-avr make
 
-      - name: Compile objects and report SRAM usage
-        run: make clean memory-report
+      - name: Compile firmware and report SRAM usage
+        run: make clean memory-report all
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuert-rtos-bridge-atmega32
+          path: |
+            build/firmware.elf
+            build/firmware.hex
+          if-no-files-found: error
+          retention-days: 14
