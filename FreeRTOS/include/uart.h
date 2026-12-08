@@ -12,6 +12,6 @@ char UART_ReceiveChar(void);
 uint8_t UART_Available(void);
 
 /* Number of bytes discarded because the RX ring buffer was full. */
-uint16 UART_GetRxOverflowCount();
+uint16 UART_GetRxOverflowCount(void);
 
 #endif /* FREERTOS_INCLUDE_UART_H_ */
