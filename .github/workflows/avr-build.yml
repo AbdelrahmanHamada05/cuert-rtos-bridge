@@ -1,14 +1,6 @@
 name: AVR Firmware Build
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "src/**"
-      - "FreeRTOS/**"
-      - "Makefile"
-      - ".github/workflows/avr-build.yml"
   pull_request:
     branches:
       - main
