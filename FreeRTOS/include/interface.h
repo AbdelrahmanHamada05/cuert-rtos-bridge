@@ -36,6 +36,9 @@ extern volatile uint8_t g_currentThrottle;
 extern volatile int8_t g_currentSteering;
 extern volatile uint8_t g_currentBrake;
 
+/* Set/clear the communication failsafe without releasing the brake lock. */
+void Command_SetFailsafeState(uint8 active);
+
 void Command_Process(const Command_t *cmd);
 
 #endif /* FREERTOS_INCLUDE_INTERFACE_H_ */
