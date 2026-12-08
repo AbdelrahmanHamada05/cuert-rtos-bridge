@@ -1,4 +1,5 @@
 #include <avr/io.h>
+#include <avr/pgmspace.h>
 #include <stdio.h>
 #include <string.h>
 #include "std_types.h"
@@ -26,11 +27,11 @@ int main(void) {
 	UART_init(9600, F_CPU);
 	Actuator_init();
 
-	UART_Println("MCU BOOT OK");
+	UART_Println_P(PSTR("MCU BOOT OK"));
 
 	xCommandQueue = xQueueCreate(5, sizeof(Command_t));
 	if (xCommandQueue == NULL) {
-	    UART_Println("QUEUE CREATE FAILED - OUT OF HEAP");
+	    UART_Println_P(PSTR("QUEUE CREATE FAILED - OUT OF HEAP"));
 	    while(1); // halt here so you know immediately
 	}
 
@@ -38,25 +39,25 @@ int main(void) {
 
 	xResult = xTaskCreate(vWatchdogTask, "WDT", 120, NULL, 2, NULL);
 	if (xResult != pdPASS) {
-	    UART_Println("WDT TASK CREATE FAILED - OUT OF HEAP");
+	    UART_Println_P(PSTR("WDT TASK CREATE FAILED - OUT OF HEAP"));
 	    while(1);
 	}
 
 	xResult = xTaskCreate(vCommandRxTask, "CMD_RX", 220, NULL, 4, NULL);
 	if (xResult != pdPASS) {
-	    UART_Println("CMD_RX TASK CREATE FAILED - OUT OF HEAP");
+	    UART_Println_P(PSTR("CMD_RX TASK CREATE FAILED - OUT OF HEAP"));
 	    while(1);
 	}
 
 	xResult = xTaskCreate(vActuateTask, "ACTUATE", 150, NULL, 3, NULL);
 	if (xResult != pdPASS) {
-	    UART_Println("ACTUATE TASK CREATE FAILED - OUT OF HEAP");
+	    UART_Println_P(PSTR("ACTUATE TASK CREATE FAILED - OUT OF HEAP"));
 	    while(1);
 	}
 
 	xResult = xTaskCreate(vStatusTask, "STATUS", 250, NULL, 1, NULL);
 	if (xResult != pdPASS) {
-	    UART_Println("STATUS TASK CREATE FAILED - OUT OF HEAP");
+	    UART_Println_P(PSTR("STATUS TASK CREATE FAILED - OUT OF HEAP"));
 	    while(1);
 	}
 
@@ -88,34 +89,34 @@ void vCommandRxTask(void *pvParameters){
 		c = UART_ReceiveChar();
 		if(c == '\r' || c == '\n'){
 			if (lineOverflow) {
-				UART_Println("Command rejected: line too long");
+				UART_Println_P(PSTR("Command rejected: line too long"));
 			} else if(i > 0){
 				Buffer[i] = '\0';
 				uint8 validCommand = 0;
 				extra = '\0';
 
-				if(sscanf(Buffer, "THROTTLE %d %c", &val, &extra) == 1){
+				if(sscanf_P(Buffer, PSTR("THROTTLE %d %c"), &val, &extra) == 1){
 					if (val >= 0 && val <= 100) {
 						cmd.type = 'T';
 						cmd.value = (int16_t)val;
 						validCommand = 1;
 					}
 				}
-				else if(sscanf(Buffer, "STEER %d %c", &val, &extra) == 1){
+				else if(sscanf_P(Buffer, PSTR("STEER %d %c"), &val, &extra) == 1){
 					if (val >= -100 && val <= 100) {
 						cmd.type = 'S';
 						cmd.value = (int16_t)val;
 						validCommand = 1;
 					}
 				}
-				else if(sscanf(Buffer, "BRAKE %d %c", &val, &extra) == 1){
+				else if(sscanf_P(Buffer, PSTR("BRAKE %d %c"), &val, &extra) == 1){
 					if (val >= 0 && val <= 100) {
 						cmd.type = 'B';
 						cmd.value = (int16_t)val;
 						validCommand = 1;
 					}
 				}
-				else if(strcmp(Buffer, "PING") == 0){
+				else if(strcmp_P(Buffer, PSTR("PING")) == 0){
 					cmd.type = 'P';
 					cmd.value = 0;
 					validCommand = 1;
@@ -139,7 +140,7 @@ void vCommandRxTask(void *pvParameters){
 					 */
 					if (xQueueSendToBack(xCommandQueue, &cmd,
 					                     portMAX_DELAY) != pdPASS) {
-						UART_Println("Command queue send failed");
+						UART_Println_P(PSTR("Command queue send failed"));
 					}
 				}
 			}
@@ -216,12 +217,12 @@ void vWatchdogTask(void *pvParameters)
 			if (!isFailsafeActive) {
 				isFailsafeActive = 1;
 				Command_SetFailsafeState(1);
-				UART_Println("LINK LOST: actuator output forced to 0%");
+				UART_Println_P(PSTR("LINK LOST: actuator output forced to 0%"));
 			}
 		} else if (isFailsafeActive) {
 			isFailsafeActive = 0;
 			Command_SetFailsafeState(0);
-			UART_Println("LINK RESTORED: output remains safe; send a new control command");
+			UART_Println_P(PSTR("LINK RESTORED: output remains safe; send a new control command"));
 		}
 
 		vTaskDelay(pdMS_TO_TICKS(100));
@@ -269,8 +270,8 @@ void vStatusTask(void *pvParameters){
 		uint32_t uptime_seconds =
 			(uint32_t)statusTickSnapshot / (uint32_t)configTICK_RATE_HZ;
 
-		snprintf(statusBuffer, sizeof(statusBuffer),
-				 "[STATUS @ %lus] Last: %c %d | T: %u%% | S: %d | B: %u%% | FS: %u | RX overflow: %u",
+		snprintf_P(statusBuffer, sizeof(statusBuffer),
+				 PSTR("[STATUS @ %lus] Last: %c %d | T: %u%% | S: %d | B: %u%% | FS: %u | RX overflow: %u"),
 				 (unsigned long)uptime_seconds,
 				 lastCmdType,
 				 (int)lastCmdValue,
@@ -285,7 +286,7 @@ void vStatusTask(void *pvParameters){
 }
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName) {
     (void)xTask;
-    UART_Println("!!! STACK OVERFLOW in task:");
+    UART_Println_P(PSTR("!!! STACK OVERFLOW in task:"));
     UART_Println(pcTaskName);
     while(1); // halt so the message stays visible and you know exactly where it happened
 }
