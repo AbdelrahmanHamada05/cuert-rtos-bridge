@@ -38,6 +38,7 @@ extern volatile uint8_t g_currentBrake;
 
 /* Set/clear the communication failsafe without releasing the brake lock. */
 void Command_SetFailsafeState(uint8 active);
+uint8 Command_IsFailsafeActive(void);
 
 void Command_Process(const Command_t *cmd);
 
