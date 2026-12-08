@@ -26,9 +26,14 @@ static void ApplyActuatorOutput(void)
     } else {
         output = g_requestedOutput;
     }
-    taskEXIT_CRITICAL();
 
+    /*
+     * This is a single-byte driver update. Keep it inside the same short
+     * critical section so the lower-priority watchdog cannot apply a stale
+     * snapshot after ACTUATE has processed a newer command.
+     */
     Actuator_SetOutput(output);
+    taskEXIT_CRITICAL();
 }
 
 void Command_SetFailsafeState(uint8 active)
