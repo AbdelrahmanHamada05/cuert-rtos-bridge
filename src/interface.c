@@ -2,91 +2,162 @@
 #include "std_types.h"
 #include <stdio.h>
 
-// Global Telemetry and Watchdog Variable Instantiations (Allocated in SRAM)
 volatile TickType_t g_ulLastHeartbeat = 0;
-volatile char g_lastCmdType          = 'N'; // 'N' = None (Initial State)
+volatile char g_lastCmdType          = 'N';
 volatile int16_t g_lastCmdValue      = 0;
 volatile uint8_t g_currentThrottle   = 0;
 volatile int8_t g_currentSteering    = 0;
 volatile uint8_t g_currentBrake      = 0;
 
-void Command_Process(const Command_t *cmd) {
-    UART_TransmitChar('A');  // entered function
+/*
+ * The requested output is separate from the output actually sent to the
+ * actuator. Brake and communication-failsafe states always override it.
+ */
+static volatile uint8_t g_requestedOutput = 0;
+static volatile uint8_t g_failsafeActive = 0;
 
+static void ApplyActuatorOutput(void)
+{
+    uint8_t output;
+
+    taskENTER_CRITICAL();
+    if (g_currentBrake > 0 || g_failsafeActive) {
+        output = 0;
+    } else {
+        output = g_requestedOutput;
+    }
+    taskEXIT_CRITICAL();
+
+    Actuator_SetOutput(output);
+}
+
+void Command_SetFailsafeState(uint8 active)
+{
+    taskENTER_CRITICAL();
+
+    g_failsafeActive = (active != 0U) ? 1U : 0U;
+
+    if (g_failsafeActive) {
+        /* Never resume a stale throttle/steering request after link loss. */
+        g_requestedOutput = 0;
+        g_currentThrottle = 0;
+    }
+
+    taskEXIT_CRITICAL();
+
+    ApplyActuatorOutput();
+}
+
+void Command_Process(const Command_t *cmd)
+{
+    uint8 locked;
+    static char buffer[64];
+
+    if (cmd == NULL) {
+        return;
+    }
+
+    /*
+     * Heartbeat means a valid command reached the command-processing task,
+     * not merely that an arbitrary UART byte was received.
+     */
     taskENTER_CRITICAL();
     g_ulLastHeartbeat = xTaskGetTickCount();
-    taskEXIT_CRITICAL();
-    UART_TransmitChar('B');  // heartbeat updated
-
-    taskENTER_CRITICAL();
     g_lastCmdType = cmd->type;
     g_lastCmdValue = cmd->value;
     taskEXIT_CRITICAL();
 
-    static char Buffer[64];
-
-    UART_TransmitChar(cmd->type); // print the actual type byte we're switching on
-
-    // 3. Process actuation command and update output state variables
     switch (cmd->type) {
-		case 'T':
-			if (cmd->value >= 0 && cmd->value <= 100) {
-				if(!g_currentBrake){
-					g_currentThrottle = (uint8_t)cmd->value;
-					Actuator_SetOutput(g_currentThrottle);
-					snprintf(Buffer, sizeof(Buffer), "[%lu ms] Throttle set to %d\r\n",
-							 (unsigned long)cmd->timestamp_ms, cmd->value);
-
-					UART_Println(Buffer);
-				} else {
-					UART_Println("Throttle Ignored");
-				}
-			}
-			break;
-
-        case 'S': // Steering (-100 to +100)
-            if (cmd->value >= -100 && cmd->value <= 100) {
-            	if(!g_currentBrake){
-					g_currentSteering = (int8_t)cmd->value;
-
-					// Scale steering range (-100..100) to duty cycle (0..100%) for LED testing
-					uint8_t steerDuty = (uint8_t)(((int16_t)cmd->value + 100) / 2);
-					Actuator_SetOutput(steerDuty);
-
-					snprintf(Buffer, sizeof(Buffer), "[%lu ms] Steer set to %d\r\n",
-							 (unsigned long)cmd->timestamp_ms, cmd->value);
-					UART_Println(Buffer);
-            	} else {
-					UART_Println("Steer Ignored");
-				}
+    case 'T':
+        if (cmd->value >= 0 && cmd->value <= 100) {
+            taskENTER_CRITICAL();
+            locked = (g_currentBrake > 0U || g_failsafeActive != 0U);
+            if (!locked) {
+                g_currentThrottle = (uint8_t)cmd->value;
+                g_requestedOutput = (uint8_t)cmd->value;
             }
-            break;
+            taskEXIT_CRITICAL();
 
-        case 'B': // Emergency Brake (0 to 100%)
-            if (cmd->value >= 0 && cmd->value <= 100) {
-                g_currentBrake = (uint8_t)cmd->value;
-                if (g_currentBrake > 0) {
-                    g_currentThrottle = 0; // Clear throttle state on braking
-                }
-
-                Actuator_SetOutput(g_currentBrake);
-
-                snprintf(Buffer, sizeof(Buffer), "[%lu ms] Brake set to %d\r\n",
-                         (unsigned long)cmd->timestamp_ms, cmd->value);
-                UART_Println(Buffer);
+            if (locked) {
+                UART_Println("Throttle ignored: brake/failsafe active");
+            } else {
+                ApplyActuatorOutput();
+                snprintf(buffer, sizeof(buffer),
+                         "Throttle set to %d%%", (int)cmd->value);
+                UART_Println(buffer);
             }
-            break;
+        } else {
+            UART_Println("Invalid THROTTLE value");
+        }
+        break;
 
-        case 'P': // Heartbeat Ping
-            snprintf(Buffer, sizeof(Buffer), "[%lu ms] Ping received\r\n",
-                     (unsigned long)cmd->timestamp_ms);
-            UART_Println(Buffer);
-            break;
+    case 'S':
+        if (cmd->value >= -100 && cmd->value <= 100) {
+            taskENTER_CRITICAL();
+            locked = (g_currentBrake > 0U || g_failsafeActive != 0U);
+            if (!locked) {
+                g_currentSteering = (int8_t)cmd->value;
 
-        default:
-            UART_TransmitChar('9');
-            UART_Println("[ERR] Unknown command type\r\n");
-            break;
+                /* LED-only demonstration mapping: -100..100 to 0..100%. */
+                g_requestedOutput =
+                    (uint8_t)(((int16_t)cmd->value + 100) / 2);
+            }
+            taskEXIT_CRITICAL();
+
+            if (locked) {
+                UART_Println("Steer ignored: brake/failsafe active");
+            } else {
+                ApplyActuatorOutput();
+                snprintf(buffer, sizeof(buffer),
+                         "Steer set to %d", (int)cmd->value);
+                UART_Println(buffer);
+            }
+        } else {
+            UART_Println("Invalid STEER value");
+        }
+        break;
+
+    case 'B':
+        if (cmd->value >= 0 && cmd->value <= 100) {
+            taskENTER_CRITICAL();
+            g_currentBrake = (uint8_t)cmd->value;
+
+            /*
+             * Option A: every non-zero brake command forces zero output.
+             * BRAKE 0 releases the lock but does not restore stale output.
+             */
+            g_requestedOutput = 0;
+            if (g_currentBrake > 0U) {
+                g_currentThrottle = 0;
+            }
+            taskEXIT_CRITICAL();
+
+            ApplyActuatorOutput();
+
+            if (cmd->value > 0) {
+                snprintf(buffer, sizeof(buffer),
+                         "Brake lock active (command value %d): output forced to 0%%",
+                         (int)cmd->value);
+            } else {
+                snprintf(buffer, sizeof(buffer),
+                         "Brake lock released; output remains at 0%%");
+            }
+            UART_Println(buffer);
+        } else {
+            UART_Println("Invalid BRAKE value");
+        }
+        break;
+
+    case 'P':
+        /* PING refreshes the heartbeat but never changes the output or brake. */
+        snprintf(buffer, sizeof(buffer),
+                 "Ping received at %lu ms",
+                 (unsigned long)cmd->timestamp_ms);
+        UART_Println(buffer);
+        break;
+
+    default:
+        UART_Println("Unknown command type");
+        break;
     }
-    UART_TransmitChar('Z'); // exited switch cleanly
 }
